@@ -50,7 +50,13 @@ val assembleFfmpeg =
 		val jniDir = project.file("src/main/jni")
 		val libsDir = jniDir.resolve("ffmpeg/android-libs")
         doFirst {
-            if (libsDir.exists()) {
+            val expectedLibs =
+                listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64").flatMap { abi ->
+                    listOf("avutil", "swresample", "avcodec").map { lib ->
+                        libsDir.resolve("$abi/lib$lib.a")
+                    }
+                }
+            if (expectedLibs.all { it.exists() }) {
                 commandLine("true")
             } else {
                 val ndkDir = ndkDirectoryProvider.get().asFile
@@ -68,7 +74,8 @@ val assembleFfmpeg =
     }
 
 tasks.configureEach {
-    if (name == "preDebugBuild" || name == "preReleaseBuild") {
+    if (name == "preDebugBuild" || name == "preReleaseBuild" ||
+        name.startsWith("buildCMake") || name.startsWith("configureCMake")) {
         dependsOn(assembleFfmpeg)
     }
 }
