@@ -244,8 +244,9 @@ import java.util.Objects;
   private final boolean perStreamMediaProgressionEnabled;
   private final AnalyticsCollector analyticsCollector;
   private final HandlerWrapper applicationLooperHandler;
-  private final boolean hasSecondaryRenderers;
+  private boolean hasSecondaryRenderers;
   private final boolean hasSecondaryAudioRenderer;
+  private final boolean hasSecondaryNonAudioRenderer;
   private final AudioFocusManager audioFocusManager;
   private boolean enforceAdPlaybackOnTimelineRefresh;
   private SeekParameters seekParameters;
@@ -348,6 +349,7 @@ import java.util.Objects;
 
     boolean hasSecondaryRenderers = false;
     boolean hasSecondaryAudioRenderer = false;
+    boolean hasSecondaryNonAudioRenderer = false;
     this.renderers = new RendererHolder[renderers.length];
     for (int i = 0; i < renderers.length; i++) {
       renderers[i].init(/* index= */ i, playerId, clock);
@@ -358,15 +360,25 @@ import java.util.Objects;
       if (secondaryRenderers[i] != null) {
         secondaryRenderers[i].init(/* index= */ i, playerId, clock);
         hasSecondaryRenderers = true;
-        hasSecondaryAudioRenderer |= renderers[i].getTrackType() == C.TRACK_TYPE_AUDIO;
+        if (renderers[i].getTrackType() == C.TRACK_TYPE_AUDIO) {
+          hasSecondaryAudioRenderer = true;
+        } else {
+          hasSecondaryNonAudioRenderer = true;
+        }
       }
       this.renderers[i] = new RendererHolder(renderers[i], secondaryRenderers[i], /* index= */ i);
     }
-    this.hasSecondaryRenderers = hasSecondaryRenderers;
     this.hasSecondaryAudioRenderer = hasSecondaryAudioRenderer;
+    this.hasSecondaryNonAudioRenderer = hasSecondaryNonAudioRenderer;
     if (!hasSecondaryAudioRenderer) {
       this.crossfadeConfiguration = CrossfadeConfiguration.OFF;
     }
+    // a secondary audio renderer exists to crossfade, and pre-warming with it breaks gapless
+    // playback when crossfading is disabled
+    this.hasSecondaryRenderers =
+        hasSecondaryNonAudioRenderer
+            || (hasSecondaryAudioRenderer
+                && this.crossfadeConfiguration.durationUs != C.TIME_UNSET);
 
     mediaClock = new DefaultMediaClock(this, clock);
     pendingMessages = new ArrayList<>();
@@ -1372,6 +1384,11 @@ import java.util.Objects;
     if (areRenderersPrewarming()) {
       disableAndResetPrewarmingRenderers();
     }
+    // pre-warming is only used for crossfading the audio renderers
+    this.hasSecondaryRenderers =
+        hasSecondaryNonAudioRenderer
+            || (hasSecondaryAudioRenderer
+                && this.crossfadeConfiguration.durationUs != C.TIME_UNSET);
     for (RendererHolder renderer : renderers) {
       renderer.resetCrossfadeGain();
     }
